@@ -234,7 +234,8 @@ enum SetupStage { kHeader, kDescriptor, kConfiguration, kInactive,
                   kReadMute, kReadVolume, kVerifyInterface, kVerifyClock,
                   kVerifyMute, kVerifyVolume, kUac1FallbackInactive,
                   kUac1FallbackRate, kCaptureActive, kCaptureRate,
-                  kVerifyCapture, kNameLanguage, kNameProduct, kNameManufacturer };
+                  kVerifyCapture, kNameLanguage, kNameProduct, kNameManufacturer,
+                  kHardwareMax, kHardwareSet };
 static __declspec(align(128)) BYTE g_name_descriptor[256];
 static WORD g_name_language = 0;
 static bool g_names_started = false, g_names_abandoned = false;
@@ -471,6 +472,20 @@ static bool FillUsbPacket(int slot) {
   return true;
 }
 
+// Extra playback gain (about +8 dB) over the console's captured mix.
+const float kOutputBoost = 2.5f;
+const float kLimiterKnee = 0.8f;
+
+// Linear below the knee; louder peaks are compressed smoothly towards full
+// scale instead of being clipped flat.
+static inline float SoftLimit(float value) {
+  float magnitude = value < 0.0f ? -value : value;
+  if (magnitude <= kLimiterKnee) return value;
+  float over = (magnitude - kLimiterKnee) / (1.0f - kLimiterKnee);
+  magnitude = kLimiterKnee + (1.0f - kLimiterKnee) * (over / (1.0f + over));
+  return value < 0.0f ? -magnitude : magnitude;
+}
+
 static void __cdecl RenderCaptureCallback(void*) {
   void* handle = g_mec_handle;
   CaptureRenderFrameFn capture = g_capture_render_frame;
@@ -510,8 +525,15 @@ static void __cdecl RenderCaptureCallback(void*) {
   }
 
   for (int sample = 0; sample < 256; ++sample) {
-    float left = g_render_frame.samples[sample] * gain;
-    float right = g_render_frame.samples[256 + sample] * gain;
+    // Planar 5.1 frame: FL, FR, C, LFE, BL, BR. Fold the center (voices) and
+    // surrounds into stereo so they are not lost.
+    float center = g_render_frame.samples[512 + sample];
+    float left = (g_render_frame.samples[sample] +
+        0.707f * (center + g_render_frame.samples[1024 + sample])) *
+        gain * kOutputBoost;
+    float right = (g_render_frame.samples[256 + sample] +
+        0.707f * (center + g_render_frame.samples[1280 + sample])) *
+        gain * kOutputBoost;
     if (test_playback) {
       // Isolate live monitoring in USB output only; HDMI and game voice stay
       // unchanged. A busy monitor buffer emits silence, never unrelated audio.
@@ -531,10 +553,8 @@ static void __cdecl RenderCaptureCallback(void*) {
       g_volume_feedback_phase = (g_volume_feedback_phase + 1) % 48;
       --g_volume_feedback_remaining;
     }
-    if (left > 1.0f) left = 1.0f;
-    if (left < -1.0f) left = -1.0f;
-    if (right > 1.0f) right = 1.0f;
-    if (right < -1.0f) right = -1.0f;
+    left = SoftLimit(left);
+    right = SoftLimit(right);
     LONG* destination = g_pcm_ring[(write + sample) & (kPcmRingFrames - 1)];
     destination[0] = (LONG)(left * 2147483647.0f);
     destination[1] = (LONG)(right * 2147483647.0f);
@@ -1411,8 +1431,7 @@ static void DisableCaptureAndFinish(DWORD error) {
   FinishActivation();
 }
 
-static void ActivationVerified() {
-  UsbAudioActivationDiagnostic[0] = 1;
+static void ContinueAfterVerify() {
 #if USB_AUDIO360_TEST_STAGE == 0
   if (g_capture_supported) {
     QueueControl(1, 11, g_capture_format.alternate,
@@ -1421,6 +1440,126 @@ static void ActivationVerified() {
   }
 #endif
   FinishActivation();
+}
+
+// UAC1 speakers power up with their own hardware volume, often well below
+// maximum. Walk the playback path from the USB streaming terminal, unmute each
+// feature unit on it and raise its volume to GET_MAX. The Guide slider keeps
+// attenuating in software. A stalled or odd reply only skips that step.
+struct HardwareStep { BYTE unit, channel, selector; };
+const unsigned kHardwareSteps = 9;
+static HardwareStep g_hw_steps[kHardwareSteps];
+static DWORD g_hw_log[1 + kHardwareSteps * 2];
+static unsigned g_hw_count = 0, g_hw_index = 0;
+static __declspec(align(128)) BYTE g_hw_value[4];
+
+static void AddFeatureSteps(const BYTE* d) {
+  const unsigned size = d[5];
+  if (!size || d[0] < 7 + size) return;
+  const unsigned channels = (d[0] - 7) / size;  // Includes master (0).
+  for (unsigned channel = 0; channel < channels && channel <= 8; ++channel) {
+    const BYTE controls = d[6 + channel * size];
+    for (BYTE selector = 1; selector <= 2; ++selector) {  // Mute, volume.
+      if (!(controls & selector) || g_hw_count >= kHardwareSteps) continue;
+      HardwareStep step = {d[3], (BYTE)channel, selector};
+      g_hw_steps[g_hw_count++] = step;
+    }
+  }
+}
+
+static void FindHardwareSteps() {
+  g_hw_count = g_hw_index = 0;
+  memset(g_hw_log, 0, sizeof(g_hw_log));
+  const BYTE* config = g_configuration_descriptor;
+  DWORD total = Read16(config + 2);
+  if (total > sizeof(g_configuration_descriptor))
+    total = sizeof(g_configuration_descriptor);
+  bool reached[256] = {};
+  bool done[256] = {};
+  reached[g_format.terminal] = true;
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    bool in_control = false;
+    for (DWORD o = config[0]; o + 2 <= total;) {
+      const BYTE* d = config + o;
+      if (d[0] < 2 || o + d[0] > total) break;
+      o += d[0];
+      if (d[1] == 4) {
+        in_control = d[0] >= 9 &&
+            d[2] == g_profile.control_interface_number && d[3] == 0;
+        continue;
+      }
+      if (!in_control || d[1] != 0x24 || d[0] < 6 || done[d[3]]) continue;
+      bool fed = false;
+      if (d[2] == 6) {  // Feature unit: one source.
+        fed = reached[d[4]];
+      } else if (d[2] == 4 || d[2] == 5) {  // Mixer, selector.
+        for (unsigned i = 0; i < d[4] && 5 + i < d[0]; ++i)
+          if (reached[d[5 + i]]) fed = true;
+      }
+      if (!fed) continue;
+      done[d[3]] = reached[d[3]] = true;
+      changed = true;
+      if (d[2] == 6) AddFeatureSteps(d);
+    }
+  }
+}
+
+static void QueueHardwareStep() {
+  if (g_hw_index >= g_hw_count) {
+    g_hw_log[0] = g_hw_index;
+    if (g_hw_count) DiagnosticsHardwareVolume(g_hw_log, 1 + g_hw_index * 2);
+    ContinueAfterVerify();
+    return;
+  }
+  const HardwareStep& step = g_hw_steps[g_hw_index];
+  const WORD value = (WORD)((step.selector << 8) | step.channel);
+  const WORD index =
+      (WORD)((step.unit << 8) | g_profile.control_interface_number);
+  if (step.selector == 1)
+    QueueControl(0x21, 0x01, value, index, 1, &g_unmuted, kHardwareSet);
+  else
+    QueueControl(0xa1, 0x83, value, index, 2, g_hw_value, kHardwareMax);
+}
+
+static void FinishHardwareStep(WORD maximum, LONG status) {
+  const HardwareStep& step = g_hw_steps[g_hw_index];
+  g_hw_log[1 + g_hw_index * 2] =
+      (step.unit << 16) | (step.channel << 8) | step.selector;
+  g_hw_log[2 + g_hw_index * 2] = status ? (DWORD)status : maximum;
+  ++g_hw_index;
+  QueueHardwareStep();
+}
+
+static void CompleteHardwareStep(LONG status, DWORD received) {
+  const HardwareStep& step = g_hw_steps[g_hw_index];
+  WORD maximum = 0;
+  if (step.selector == 2) maximum = Read16(g_hw_value);
+  if (g_setup_stage == kHardwareMax) {
+    // 0x8000 means silence and is never a usable maximum.
+    if (status == 0 && received == 2 && maximum != 0x8000) {
+      QueueControl(0x21, 0x01, (WORD)(0x0200 | step.channel),
+          (WORD)((step.unit << 8) | g_profile.control_interface_number),
+          2, g_hw_value, kHardwareSet);
+      return;
+    }
+    FinishHardwareStep(0, status ? status : -1);
+    return;
+  }
+  FinishHardwareStep(maximum, status);
+}
+
+static void ActivationVerified() {
+  UsbAudioActivationDiagnostic[0] = 1;
+#if USB_AUDIO360_TEST_STAGE == 0
+  if (g_profile.audio_class_version == 1) {
+    FindHardwareSteps();
+    QueueHardwareStep();
+    return;
+  }
+#endif
+  ContinueAfterVerify();
 }
 
 static void VerifyVolume() {
@@ -1491,6 +1630,10 @@ static void SetupTick() {
     // Optional strings accept valid short reads and stalls. They are queried
     // only after playback is running and cannot make audio activation fail.
     if (IsNameStage()) { CompleteName(status, received); return; }
+    if (g_setup_stage == kHardwareMax || g_setup_stage == kHardwareSet) {
+      CompleteHardwareStep(status, received);
+      return;
+    }
     if (status != 0) {
       if (g_setup_stage == kVerifyCapture &&
           g_capture_format.version == 1) {
@@ -1732,8 +1875,8 @@ static bool QueueNotification(NotificationEvent event) {
   }
   if (!g_notify_queue_ui) return false;
 
-  WCHAR connected[] = L"USB Audio Connected";
-  WCHAR disconnected[] = L"USB Audio Disconnected";
+  WCHAR connected[] = L"\u00c1udio USB conectado";
+  WCHAR disconnected[] = L"\u00c1udio USB desconectado";
   PWCHAR message = event == kNotificationConnected
       ? connected : disconnected;
   g_notify_queue_ui(kNotifyTypeCustom, XUSER_INDEX_ANY, 1, message, 0);

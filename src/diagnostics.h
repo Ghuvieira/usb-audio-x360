@@ -45,6 +45,7 @@ void DiagnosticsFailure(DWORD error, DWORD stage, DWORD request,
                         DWORD index, LONG status, DWORD received,
                         DWORD clock_error, const AudioProfile& profile,
                         const uac::Format& format);
+void DiagnosticsHardwareVolume(const DWORD* values, DWORD count);
 void DiagnosticsStreaming();
 void DiagnosticsDisconnected();
 void DiagnosticsTick();

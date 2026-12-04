@@ -35,6 +35,7 @@ enum EventType {
   kEventFailure = 5,
   kEventStreaming = 6,
   kEventDisconnected = 7,
+  kEventHardwareVolume = 8,
 };
 
 struct Event {
@@ -252,6 +253,14 @@ static void WriteEvent(FILE* file, const Event& event) {
     case kEventDisconnected:
       fprintf(file, "tick=%lu event=disconnected\n", event.tick);
       break;
+    case kEventHardwareVolume:
+      for (DWORD i = 0; i < v[0] && 2 + i * 2 < kValueCount; ++i)
+        fprintf(file, "tick=%lu event=hw-volume unit=%lu channel=%lu "
+            "control=%s result=0x%08lx\n", event.tick, v[1 + i * 2] >> 16,
+            (v[1 + i * 2] >> 8) & 255,
+            (v[1 + i * 2] & 255) == 1 ? "unmute" : "volume-max",
+            v[2 + i * 2]);
+      break;
   }
 }
 
@@ -381,6 +390,10 @@ void DiagnosticsFailure(DWORD error, DWORD stage, DWORD request,
     f.feedback.max_packet_bytes
   };
   Queue(kEventFailure, values, 14, 0, 0);
+}
+
+void DiagnosticsHardwareVolume(const DWORD* values, DWORD count) {
+  Queue(kEventHardwareVolume, values, count, 0, 0);
 }
 
 void DiagnosticsStreaming() { Queue(kEventStreaming, 0, 0, 0, 0); }

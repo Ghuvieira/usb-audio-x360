@@ -335,11 +335,11 @@ void RefreshSettings(SettingsScene* state) {
     if (test == 0) state->testing = false;
   }
   WCHAR status[96];
-  if (!microphone) wcscpy_s(status, L"No supported recording input is available.");
-  else if (AudioIsMicrophoneMuted()) wcscpy_s(status, L"Microphone muted. Level shown for adjustment.");
+  if (!microphone) wcscpy_s(status, L"Nenhuma entrada de grava\u00e7\u00e3o compat\u00edvel dispon\u00edvel.");
+  else if (AudioIsMicrophoneMuted()) wcscpy_s(status, L"Microfone mudo. N\u00edvel exibido para ajuste.");
   else wcscpy_s(status, state->testing
-      ? L"Use headphones. Game sound is temporarily replaced."
-      : L"Speak normally to check the level.");
+      ? L"Use fones. O som do jogo \u00e9 substitu\u00eddo temporariamente."
+      : L"Fale normalmente para testar o n\u00edvel.");
   g_xui.set_text(state->test_status, status);
   SetCheck(state->test_button, state->testing);
   DWORD now = GetTickCount();
@@ -353,9 +353,9 @@ void RefreshSettings(SettingsScene* state) {
   DWORD color = state->clip_latched ? 0xffc52b22 :
       (state->meter_db >= -12 ? 0xffc58a16 : 0xff70a900);
   MeterRectangle(state->meter, (state->meter_db + 60) * 4.0f, 10, color);
-  wcscpy_s(status, state->clip_latched ? L"Recording level: Too high" : L"Recording level");
+  wcscpy_s(status, state->clip_latched ? L"N\u00edvel de grava\u00e7\u00e3o: alto demais" : L"N\u00edvel de grava\u00e7\u00e3o");
   if (state->clip_latched && microphone && !AudioIsMicrophoneMuted())
-    g_xui.set_text(state->test_status, L"Too high. Lower the microphone level.");
+    g_xui.set_text(state->test_status, L"Alto demais. Reduza o n\u00edvel do microfone.");
   g_xui.set_text(state->meter_label, status);
   SetUint(state->meter_label, L"TextColor", state->clip_latched ? 0xffc52b22 : 0xff333333, true);
   LONG volume = AudioGetVolume();
@@ -376,7 +376,7 @@ void RefreshSettings(SettingsScene* state) {
     state->gain = gain;
     g_xui.set_slider(state->gain_slider, gain);
     WCHAR value[48];
-    _snwprintf_s(value, _countof(value), _TRUNCATE, L"Microphone level: %ld%%", gain);
+    _snwprintf_s(value, _countof(value), _TRUNCATE, L"N\u00edvel do microfone: %ld%%", gain);
     g_xui.set_text(state->gain_value, value);
   }
   state->synchronizing = false;
@@ -386,37 +386,37 @@ void RefreshDeviceInfo(SettingsScene* state) {
   AudioDeviceInfo info;
   WCHAR text[1024];
   if (AudioGetDeviceInfo(&info)) {
-    if (!info.connected) wcscpy_s(text, L"No USB audio device connected");
+    if (!info.connected) wcscpy_s(text, L"Nenhum dispositivo de \u00e1udio USB conectado");
     else if (!state->properties) {
       _snwprintf_s(text, _countof(text), _TRUNCATE, L"%.32s%s%.32s",
-          info.product_name[0] ? info.product_name : L"USB Audio Device",
+          info.product_name[0] ? info.product_name : L"Dispositivo de \u00e1udio USB",
           info.manufacturer_name[0] ? L" - " : L"", info.manufacturer_name);
     } else {
-      const LPCWSTR sync[] = {L"none", L"asynchronous", L"adaptive", L"synchronous"};
+      const LPCWSTR sync[] = {L"nenhuma", L"ass\u00edncrona", L"adaptativa", L"s\u00edncrona"};
       WCHAR capture[64];
       if (info.capture_channels)
         _snwprintf_s(capture, _countof(capture), _TRUNCATE,
-            L"48 kHz / %u-bit / %u ch; voice 16 kHz", info.capture_valid_bits, info.capture_channels);
-      else wcscpy_s(capture, L"No compatible capture format selected");
+            L"48 kHz / %u bits / %u canais; voz 16 kHz", info.capture_valid_bits, info.capture_channels);
+      else wcscpy_s(capture, L"Nenhum formato de captura compat\u00edvel");
       _snwprintf_s(text, _countof(text), _TRUNCATE,
-          L"Device: %.32s\nManufacturer: %.32s\nHardware ID: %04X:%04X\nUSB %x.%02x   Device revision: %x.%02x\n"
-          L"USB Audio Class %u   PCM formats: Playback %u / Recording %u\nAdvertised bit depth: Playback %u / Recording %u\n"
-          L"Playback: 48 kHz, stereo, %u-bit\nInterface %u / Alternate %u / Endpoint %02X / Packet %u bytes\n"
-          L"Synchronization: %s / Feedback %02X / Clock %u\n\n"
-          L"Recording: %s\n%s\nInterface %u / Alternate %u / Endpoint %02X\n"
-          L"Driver status: %s   Last error: %08X\nDriver build: %S %S   Console software: 17559",
+          L"Dispositivo: %.32s\nFabricante: %.32s\nID do hardware: %04X:%04X\nUSB %x.%02x   Revis\u00e3o do dispositivo: %x.%02x\n"
+          L"Classe de \u00e1udio USB %u   Formatos PCM: Reprodu\u00e7\u00e3o %u / Grava\u00e7\u00e3o %u\nBits anunciados: Reprodu\u00e7\u00e3o %u / Grava\u00e7\u00e3o %u\n"
+          L"Reprodu\u00e7\u00e3o: 48 kHz, est\u00e9reo, %u bits\nInterface %u / Alternativa %u / Endpoint %02X / Pacote %u bytes\n"
+          L"Sincroniza\u00e7\u00e3o: %s / Feedback %02X / Clock %u\n\n"
+          L"Grava\u00e7\u00e3o: %s\n%s\nInterface %u / Alternativa %u / Endpoint %02X\n"
+          L"Driver: %s   \u00daltimo erro: %08X\nCompila\u00e7\u00e3o: %S %S   Sistema do console: 17559",
           info.product_name[0] ? info.product_name :
-              (info.name_status ? L"Product name unavailable" : L"Reading device name..."),
-          info.manufacturer_name[0] ? info.manufacturer_name : L"Manufacturer not provided",
+              (info.name_status ? L"Nome do produto indispon\u00edvel" : L"Lendo nome do dispositivo..."),
+          info.manufacturer_name[0] ? info.manufacturer_name : L"Fabricante n\u00e3o informado",
           info.vendor_id, info.product_id, info.usb_version >> 8, info.usb_version & 255,
           info.device_version >> 8, info.device_version & 255, info.audio_class_version,
           info.advertised_outputs, info.advertised_inputs, info.max_output_bits, info.max_input_bits,
           info.playback_valid_bits, info.output_interface, info.output_alternate,
           info.output_endpoint, info.output_packet_bytes,
           sync[info.sync_type < 4 ? info.sync_type : 0], info.feedback_endpoint, info.clock_id,
-          info.microphone_available ? L"active" : (info.capture_channels ? L"inactive" : L"not supported"),
+          info.microphone_available ? L"ativa" : (info.capture_channels ? L"inativa" : L"n\u00e3o suportada"),
           capture, info.capture_interface,
-          info.capture_alternate, info.capture_endpoint, info.streaming ? L"running" : L"stopped",
+          info.capture_alternate, info.capture_endpoint, info.streaming ? L"em execu\u00e7\u00e3o" : L"parado",
           info.last_error, __DATE__, __TIME__);
     }
     if (wcscmp(text, state->device_text) != 0) {
@@ -686,28 +686,28 @@ HXUIOBJ CreateSettingsPanel(bool properties = false) {
     float font;
   };
   const Element controls[] = {
-    {XUI_CLASS_LABEL, L"SettingsTitle", 156, 36, 272, 25, L"USB Audio", L"Label_Head", 0},
+    {XUI_CLASS_LABEL, L"SettingsTitle", 156, 36, 272, 25, L"\u00c1udio USB", L"Label_Head", 0},
     {XUI_CLASS_TEXT, L"SettingsVolumeLabel", 154, 145, 240, 22, L"Volume", 0, 12},
     {XUI_CLASS_SLIDER, L"SettingsVolumeSlider", 154, 174, 240, 22, 0, L"Slider_Volume", 0},
-    {XUI_CLASS_CHECKBOX, L"SettingsOutputMute", 144, 210, 260, 28, L"Mute", L"XuiCheckbox", 12},
-    {XUI_CLASS_TEXT, L"MicrophoneGainValue", 454, 145, 240, 22, L"Microphone level", 0, 12},
+    {XUI_CLASS_CHECKBOX, L"SettingsOutputMute", 144, 210, 260, 28, L"Mudo", L"XuiCheckbox", 12},
+    {XUI_CLASS_TEXT, L"MicrophoneGainValue", 454, 145, 240, 22, L"N\u00edvel do microfone", 0, 12},
     {XUI_CLASS_SLIDER, L"MicrophoneGainSlider", 454, 174, 240, 22, 0, L"Slider_Volume", 0},
-    {XUI_CLASS_CHECKBOX, L"SettingsMicMute", 444, 210, 260, 28, L"Mute microphone", L"XuiCheckbox", 12},
-    {XUI_CLASS_TEXT, L"MicPeakLabel", 454, 248, 240, 22, L"Recording level", 0, 11},
+    {XUI_CLASS_CHECKBOX, L"SettingsMicMute", 444, 210, 260, 28, L"Silenciar microfone", L"XuiCheckbox", 12},
+    {XUI_CLASS_TEXT, L"MicPeakLabel", 454, 248, 240, 22, L"N\u00edvel de grava\u00e7\u00e3o", 0, 11},
     {XUI_CLASS_FIGURE, L"MicPeakBackground", 454, 275, 240, 10, 0, 0, 0},
     {XUI_CLASS_FIGURE, L"MicPeakFill", 454, 275, 240, 10, 0, 0, 0},
-    {XUI_CLASS_TEXT, L"PlaybackHeading", 154, 109, 240, 24, L"Playback", 0, 14},
-    {XUI_CLASS_CHECKBOX, L"MicrophoneTestButton", 444, 307, 260, 28, L"Listen to microphone", L"XuiCheckbox", 12},
-    {XUI_CLASS_TEXT, L"MicrophoneTestStatus", 454, 345, 240, 52, L"Speak normally to check the level.", 0, 10},
-    {XUI_CLASS_TEXT, L"RecordingHeading", 454, 109, 240, 24, L"Recording", 0, 14},
-    {XUI_CLASS_TEXT, L"DeviceInformationValue", 154, 76, 540, 22, L"USB Audio Device", 0, 11},
+    {XUI_CLASS_TEXT, L"PlaybackHeading", 154, 109, 240, 24, L"Reprodu\u00e7\u00e3o", 0, 14},
+    {XUI_CLASS_CHECKBOX, L"MicrophoneTestButton", 444, 307, 260, 28, L"Ouvir o microfone", L"XuiCheckbox", 12},
+    {XUI_CLASS_TEXT, L"MicrophoneTestStatus", 454, 345, 240, 52, L"Fale normalmente para testar o n\u00edvel.", 0, 10},
+    {XUI_CLASS_TEXT, L"RecordingHeading", 454, 109, 240, 24, L"Grava\u00e7\u00e3o", 0, 14},
+    {XUI_CLASS_TEXT, L"DeviceInformationValue", 154, 76, 540, 22, L"Dispositivo de \u00e1udio USB", 0, 11},
     {XUI_CLASS_BUTTON, L"SettingsBackButton", 0, 0, 0, 0, 0, 0, 0},
     {XUI_CLASS_FIGURE, L"SettingsDivider", 424, 110, 1, 279, 0, 0, 0},
-    {XUI_CLASS_BUTTON, L"DevicePropertiesButton", 144, 352, 260, 28, L"Device properties", L"XuiButtonGuide", 12}
+    {XUI_CLASS_BUTTON, L"DevicePropertiesButton", 144, 352, 260, 28, L"Propriedades do dispositivo", L"XuiButtonGuide", 12}
   };
   const Element details[] = {
-    {XUI_CLASS_LABEL, L"PropertiesTitle", 156, 36, 400, 25, L"Device Properties", L"Label_Head", 0},
-    {XUI_CLASS_TEXT, L"DeviceInformationValue", 154, 84, 540, 300, L"Reading device information...", 0, 10},
+    {XUI_CLASS_LABEL, L"PropertiesTitle", 156, 36, 400, 25, L"Propriedades do dispositivo", L"Label_Head", 0},
+    {XUI_CLASS_TEXT, L"DeviceInformationValue", 154, 84, 540, 300, L"Lendo informa\u00e7\u00f5es do dispositivo...", 0, 10},
     // Input-only B handler; the Guide shell supplies the visible Back legend.
     {XUI_CLASS_BUTTON, L"SettingsBackButton", 0, 0, 0, 0, 0, 0, 0}
   };
@@ -719,7 +719,7 @@ HXUIOBJ CreateSettingsPanel(bool properties = false) {
   if (g_xui.create(L"UsbAudioSettingsScene", &scene) < 0 || !scene) goto fail;
   if (!ConfigureElement(scene, L"UsbAudioSettings", 852, 480, 0, 0) ||
       !SetString(scene, L"DefaultFocus", properties ? L"SettingsBackButton" : L"SettingsVolumeSlider") ||
-      !SetString(scene, L"LegendB", L"Back") ||
+      !SetString(scene, L"LegendB", L"Voltar") ||
       !SetString(scene, L"TransTo", L"FadeIn")) goto fail;
   for (unsigned i = 0; i < count; ++i) {
     const Element& e = elements[i];
@@ -879,7 +879,7 @@ HXUIOBJ CreateVolumePanel(HXUIOBJ parent, float x, float y) {
       !ConfigureElement(slider, L"VolumeSlider", 270, 22, 165, 3) ||
       !ConfigureElement(dismiss, L"VolumeDismissButton", 0, 0, 0, 0)) goto fail;
 
-  if (!SetString(title, L"Text", L"USB Audio") ||
+  if (!SetString(title, L"Text", L"\u00c1udio USB") ||
       !SetFloat(title, L"PointSize", 12) ||
       !SetUint(title, L"TextColor", 0xff333333, true) ||
       !SetUint(title, L"TextStyle", 16, false) ||

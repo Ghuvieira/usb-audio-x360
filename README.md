@@ -1,5 +1,18 @@
 # USB Audio 360
 
+> **Versão modificada em português (pt-BR)**, baseada no
+> [usb-audio-x360](https://github.com/TimeoutTim/usb-audio-x360) de
+> [TimeoutTim](https://github.com/TimeoutTim), criador do projeto original.
+> Todo o crédito pelo plugin é dele. Licença mantida: GPL-3.0-or-later.
+>
+> Alterações feitas em dezembro de 2026:
+>
+> - textos do Guia e das notificações traduzidos para português;
+> - reforço de volume de cerca de 8 dB, com limitador de picos;
+> - canais central e traseiros do 5.1 misturados na saída estéreo;
+> - em aparelhos UAC1, volume interno ajustado ao máximo ao conectar
+>   (comece com o volume baixo no Guia).
+
 USB Audio 360 adds USB headphone audio and microphone input to a modified
 Xbox 360, with controls built into the Xbox Guide. A cheap USB audio adapter
 lets you use a computer monitor or other display without speakers or a
